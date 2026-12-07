@@ -1,0 +1,20 @@
+# Startowe wartosci nowego gracza
+start-kasa: 1000
+start-punkty: 1000
+
+# Zabojstwa
+nagroda-za-zabojstwo: 100
+punkty-za-zabojstwo: 25
+punkty-strata: 15
+
+# Rynek
+prowizja-rynek-procent: 2
+max-ofert-na-gracza: 20
+
+# TAB
+tab-top-ilosc: 5
+tab-informacje:
+  - "&aDiscord: &fdc.kiwihub.pl"
+  - "&aStrona: &fkiwihub.pl"
+  - "&aRynek: &fpod komendą /rynek"
+  - "&aWystaw przedmiot: &f/wystaw <ilość> <cena>"
