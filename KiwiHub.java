@@ -17,6 +17,7 @@ public class KiwiHub extends JavaPlugin implements Listener, CommandExecutor {
     private DataManager data;
     private BoardManager board;
     private Market market;
+    private Promo promo;
 
     @Override
     public void onEnable() {
@@ -24,6 +25,7 @@ public class KiwiHub extends JavaPlugin implements Listener, CommandExecutor {
         data = new DataManager(this);
         board = new BoardManager(this, data);
         market = new Market(this, data);
+        promo = new Promo(this);
 
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(market, this);
@@ -34,6 +36,9 @@ public class KiwiHub extends JavaPlugin implements Listener, CommandExecutor {
 
         // scoreboard + TAB: co sekundę
         Bukkit.getScheduler().runTaskTimer(this, board::updateAll, 20L, 20L);
+        // paski promo: co 0,5 sekundy
+        Bukkit.getScheduler().runTaskTimer(this, promo::tick, 10L, 10L);
+        for (Player online : Bukkit.getOnlinePlayers()) promo.show(online);
         // topki: co 15 sekund
         Bukkit.getScheduler().runTaskTimer(this, board::refreshTops, 300L, 300L);
         // autozapis: co 5 minut
@@ -52,11 +57,13 @@ public class KiwiHub extends JavaPlugin implements Listener, CommandExecutor {
     public void onJoin(PlayerJoinEvent e) {
         data.get(e.getPlayer());
         board.create(e.getPlayer());
+        promo.show(e.getPlayer());
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         board.remove(e.getPlayer());
+        promo.hide(e.getPlayer());
         data.save();
     }
 

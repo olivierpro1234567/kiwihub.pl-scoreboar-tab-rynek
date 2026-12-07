@@ -10,7 +10,6 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class BoardManager {
 
@@ -21,8 +20,11 @@ public class BoardManager {
     private final KiwiHub plugin;
     private final DataManager data;
     private final Map<UUID, Scoreboard> boards = new HashMap<>();
+
     private List<Top> topKills = new ArrayList<>();
     private List<Top> topMoney = new ArrayList<>();
+    private Map<UUID, Integer> rankKills = new HashMap<>();
+    private Map<UUID, Integer> rankMoney = new HashMap<>();
 
     public BoardManager(KiwiHub plugin, DataManager data) {
         this.plugin = plugin;
@@ -86,61 +88,88 @@ public class BoardManager {
     // ---------- TAB ----------
 
     private void updateTab(Player p, PlayerData d) {
-        int online = Bukkit.getOnlinePlayers().size();
-        int n = plugin.getConfig().getInt("tab-top-ilosc", 5);
-
-        StringBuilder h = new StringBuilder();
-        h.append("&a&lKIWIHUB.PL\n");
-        h.append("&fNa serwerze rządzi &a").append(online).append(" &fkróli!\n \n");
-
-        h.append("&2&l» TWOJE DANE «\n");
-        h.append("&aTwój nick: &f").append(p.getName()).append('\n');
-        h.append("&aTwoje zabójstwa: &f").append(d.kills).append('\n');
-        h.append("&aTwoje śmierci: &f").append(d.deaths).append('\n');
-        h.append("&aSaldo bankowe: &f").append(Util.money(d.money)).append('\n');
-        h.append("&aPunkty: &f").append(d.points).append('\n');
-        h.append("&aTwój ping: &f").append(p.getPing()).append("\n \n");
-
-        h.append("&2&l» TOP ZABÓJSTW «\n");
-        appendTop(h, topKills, n, false);
-        h.append(" \n&2&l» NAJBOGATSI GRACZE «\n");
-        appendTop(h, topMoney, n, true);
-
-        h.append(" \n&2&l» INFORMACJE «\n");
-        for (String line : plugin.getConfig().getStringList("tab-informacje")) {
-            h.append(line).append('\n');
-        }
-
-        String f = " \n&aJesteś na: &f&lKIWIHUB &7(" + online + " osób)\n"
-                + "&aNasza społeczność: &fDC.KIWIHUB.PL";
-
-        p.sendPlayerListHeaderAndFooter(Util.c(h.toString()), Util.c(f));
+        String header = build(p, d, "tab.naglowek");
+        String footer = build(p, d, "tab.stopka");
+        p.sendPlayerListHeaderAndFooter(Util.c(header), Util.c(footer));
     }
 
-    private void appendTop(StringBuilder sb, List<Top> list, int n, boolean money) {
+    private String build(Player p, PlayerData d, String path) {
+        StringJoiner sj = new StringJoiner("\n");
+        for (String line : plugin.getConfig().getStringList(path)) {
+            if (line.trim().equals("{top_zabojstw}")) {
+                appendTop(sj, topKills, rankKills.get(d.uuid), d, false);
+            } else if (line.trim().equals("{top_bogaci}")) {
+                appendTop(sj, topMoney, rankMoney.get(d.uuid), d, true);
+            } else {
+                sj.add(fill(line, p, d));
+            }
+        }
+        return sj.toString();
+    }
+
+    private String fill(String s, Player p, PlayerData d) {
+        double[] t = Bukkit.getTPS();
+        String tps = String.format(Locale.US, "%.1f %.1f %.1f",
+                Math.min(20.0, t[0]), Math.min(20.0, t[1]), Math.min(20.0, t[2]));
+        return s.replace("{nick}", p.getName())
+                .replace("{kills}", String.valueOf(d.kills))
+                .replace("{deaths}", String.valueOf(d.deaths))
+                .replace("{money}", Util.money(d.money))
+                .replace("{points}", String.valueOf(d.points))
+                .replace("{vpln}", String.valueOf(d.vpln))
+                .replace("{ping}", String.valueOf(p.getPing()))
+                .replace("{online}", String.valueOf(Bukkit.getOnlinePlayers().size()))
+                .replace("{visits}", String.valueOf(data.all().size()))
+                .replace("{tps}", tps);
+    }
+
+    private String fmt(long value, boolean money) {
+        return money ? Util.money(value) : String.valueOf(value);
+    }
+
+    private void appendTop(StringJoiner sj, List<Top> list, Integer ownRank, PlayerData d, boolean money) {
+        int n = plugin.getConfig().getInt("tab-top-ilosc", 5);
         for (int i = 0; i < n; i++) {
             if (i < list.size()) {
                 Top t = list.get(i);
-                sb.append("&a#").append(i + 1).append(" &f").append(t.name())
-                        .append(" &a- &f").append(money ? Util.money(t.value()) : String.valueOf(t.value())).append('\n');
+                sj.add("&a#" + (i + 1) + " &f" + t.name() + " &a- &f" + fmt(t.value(), money));
             } else {
-                sb.append("&a#").append(i + 1).append(" &7---\n");
+                sj.add("&a#" + (i + 1) + " &7---");
             }
+        }
+        // własna pozycja, gdy gracza nie ma w topce
+        if (ownRank != null && ownRank > n) {
+            sj.add("&a↪ #" + ownRank + " &f" + d.name + " &a- &f" + fmt(money ? d.money : d.kills, money));
         }
     }
 
     /** Przeliczanie topek (wywoływane co ok. 15 sekund). */
     public void refreshTops() {
         int n = plugin.getConfig().getInt("tab-top-ilosc", 5);
-        topKills = data.all().stream()
-                .sorted((a, b) -> Integer.compare(b.kills, a.kills))
-                .limit(n)
-                .map(d -> new Top(d.name, d.kills))
-                .collect(Collectors.toList());
-        topMoney = data.all().stream()
-                .sorted((a, b) -> Long.compare(b.money, a.money))
-                .limit(n)
-                .map(d -> new Top(d.name, d.money))
-                .collect(Collectors.toList());
+
+        List<PlayerData> byKills = new ArrayList<>(data.all());
+        byKills.sort((a, b) -> Integer.compare(b.kills, a.kills));
+        Map<UUID, Integer> rk = new HashMap<>();
+        List<Top> tk = new ArrayList<>();
+        for (int i = 0; i < byKills.size(); i++) {
+            PlayerData d = byKills.get(i);
+            rk.put(d.uuid, i + 1);
+            if (i < n) tk.add(new Top(d.name, d.kills));
+        }
+
+        List<PlayerData> byMoney = new ArrayList<>(data.all());
+        byMoney.sort((a, b) -> Long.compare(b.money, a.money));
+        Map<UUID, Integer> rm = new HashMap<>();
+        List<Top> tm = new ArrayList<>();
+        for (int i = 0; i < byMoney.size(); i++) {
+            PlayerData d = byMoney.get(i);
+            rm.put(d.uuid, i + 1);
+            if (i < n) tm.add(new Top(d.name, d.money));
+        }
+
+        topKills = tk;
+        topMoney = tm;
+        rankKills = rk;
+        rankMoney = rm;
     }
 }
